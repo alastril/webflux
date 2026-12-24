@@ -31,7 +31,7 @@ import java.io.IOException;
 import java.util.*;
 
 @Component
-@Profile({"mysql","mongo"})
+@Profile({"mysql", "mongo"})
 @Transactional(isolation = Isolation.READ_COMMITTED)
 public class FileHandler {
 
@@ -48,57 +48,56 @@ public class FileHandler {
 
     public Mono<ServerResponse> saveMultiPartFile(ServerRequest serverRequest) {
         String transactionId = utils.generateUUID();
-        return serverRequest.body(BodyExtractors.toMultipartData()).flatMap(parts -> {
-            parts.forEach((partName, value) ->
-                saveFileFromPart(value, transactionId)
-            );
-            return ServerResponse.ok().bodyValue(StandardResponse.builder().transactionId(transactionId).build());
-        }).switchIfEmpty(ServerResponse.badRequest().build());
+        return serverRequest.body(BodyExtractors.toMultipartData()).
+                flatMapMany(parts ->
+                        Flux.fromIterable(parts.entrySet()))
+                .filter(entry -> isListFile(entry.getValue()))
+                .flatMap(entry -> {
+                    String key = entry.getKey();
+                    return Flux.fromIterable(entry.getValue()).
+                            flatMap(value -> saveFileFromPart(key, value, transactionId));
+                }).then(Mono.defer(() -> ServerResponse.ok()
+                        .bodyValue(StandardResponse.builder().transactionId(transactionId).build())));
     }
 
     private boolean isListFile(List<?> listFile) {
         return listFile.size() == listFile.stream().filter(FilePart.class::isInstance).count();
     }
 
-    private void saveFileFromPart(List<Part> value, String transactionId){
-        if (isListFile(value)) {
-            // Handle and save file to set
-            value.forEach(f ->
-                    getFileFromPart(f).flatMap(file -> {
-                        file.setTransactionId(transactionId);
-                        fileRepository.save(file).
-                                onErrorResume(e -> {
-                                    LOGGER.info("Error on save file => {} error =>{}", file.getPartFileName(), e.getLocalizedMessage());
-                                    FilesExceptionHistoryMongo filesExceptionHistoryMongo = FilesExceptionHistoryMongo
-                                            .builder()
-                                            .exceptionMessage("Duplicate PartName and GeneralName!")
-                                            .generalFileName(file.getGeneralFileName())
-                                            .partFileName(file.getPartFileName())
-                                            .userName("Root")
-                                            .transactionId(transactionId)
-                                            .build();
-                                    if (!(e instanceof DuplicateKeyException)) {
-                                        filesExceptionHistoryMongo.setExceptionMessage(e.getMessage());
-                                    }
-                                    filesExceptionHistoryMongoRepository.save(filesExceptionHistoryMongo).subscribe();
-                                    return Mono.empty();
-                                }).subscribe();
-                        return Mono.empty();
-                    }).subscribe()
-            );
-        }
+    private Mono<File> saveFileFromPart(String key, Part value, String transactionId) {
+        // Handle and save file to set
+        LOGGER.info("Key: {}", key);
+        return getFileFromPart(value).flatMap(file -> {
+            file.setTransactionId(transactionId);
+            return fileRepository.save(file).
+                    onErrorResume(e -> {
+                        LOGGER.info("Error on save file => {} error =>{}", file.getPartFileName(), e.getLocalizedMessage());
+                        FilesExceptionHistoryMongo filesExceptionHistoryMongo = FilesExceptionHistoryMongo
+                                .builder()
+                                .exceptionMessage("Duplicate PartName and GeneralName!")
+                                .generalFileName(file.getGeneralFileName())
+                                .partFileName(file.getPartFileName())
+                                .userName("Root")
+                                .transactionId(transactionId)
+                                .build();
+                        if (!(e instanceof DuplicateKeyException)) {
+                            filesExceptionHistoryMongo.setExceptionMessage(e.getMessage());
+                        }
+                        return filesExceptionHistoryMongoRepository.save(filesExceptionHistoryMongo).then(Mono.empty());
+                    });
+        });
     }
 
     private Mono<File> getFileFromPart(Part part) {
         return DataBufferUtils.join(part.content())
                 .map(dataBuffer -> {
                     try {
-                        byte[] bytes = dataBuffer.asInputStream().readAllBytes();
-                        DataBufferUtils.release(dataBuffer);
-                        return bytes;
+                        return dataBuffer.asInputStream().readAllBytes();
                     } catch (IOException e) {
                         LOGGER.error("Exception on reading bytes: {}", e.getMessage());
                         return StringUtil.EMPTY_STRING.getBytes();
+                    } finally {
+                        DataBufferUtils.release(dataBuffer);
                     }
                 }).map(bytesFile -> {
                     File fileForSave = File.builder()
@@ -143,8 +142,8 @@ public class FileHandler {
                     return Flux.just(responseFileExceptionHistory);
                 }).collectList().
                 flatMap(mono ->
-                     mono.isEmpty() ?
-                             ServerResponse.ok().bodyValue(StandardResponse.builder().responseText("All files was saved successfully!").build()) :
+                        mono.isEmpty() ?
+                                ServerResponse.ok().bodyValue(StandardResponse.builder().responseText("All files was saved successfully!").build()) :
                                 ServerResponse.ok().contentType(MediaType.APPLICATION_JSON).bodyValue(mono)
                 );
     }
@@ -158,7 +157,7 @@ public class FileHandler {
                 flatMap(f -> {
                     LOGGER.info("1 variant! => {}", f);
                     return Flux.just(f);
-                }).subscribe();
+                });
 
         //2 variant
         Flux<FilesExceptionHistoryMongo> filesExceptionHistoryFlux =
@@ -172,9 +171,10 @@ public class FileHandler {
                     LOGGER.debug("Get exception on file saving! => {}", responseFileExceptionHistory);
                     return Flux.just(responseFileExceptionHistory);
                 }).collectList().
-                flatMap(mono ->
-                        ServerResponse.ok().contentType(MediaType.APPLICATION_JSON).bodyValue(mono)).
-                switchIfEmpty(ServerResponse.ok().
-                        bodyValue(StandardResponse.builder().responseText("All files was saved successfully!").build()));
+                flatMap(mono -> !mono.isEmpty() ?
+                        ServerResponse.ok().contentType(MediaType.APPLICATION_JSON).bodyValue(mono) :
+                        ServerResponse.ok().
+                                bodyValue(StandardResponse.builder()
+                                        .responseText("All files was saved successfully!").build()));
     }
 }
