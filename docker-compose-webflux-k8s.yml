@@ -71,14 +71,16 @@ services:
       dockerfile: flyway/Dockerfile_flyway
     container_name: webflux_flyway
     environment:
-      FLYWAY_URL: jdbc:mysql://host.docker.internal:3306/flux_db?allowPublicKeyRetrieval=true
+      FLYWAY_URL: jdbc:mysql://mysql:3306/flux_db?allowPublicKeyRetrieval=true
       FLYWAY_USER: root
       FLYWAY_PASSWORD: root
       FLYWAY_BASELINE_ON_MIGRATE: true
       FLYWAY_BASELINE_VERSION: 0
       FLYWAY_CONNECT_RETRIES: 30
     depends_on:
-      - server_webflux
+      - mysql
+    networks:
+      - common-network
 volumes:
   mysql:
     driver: local

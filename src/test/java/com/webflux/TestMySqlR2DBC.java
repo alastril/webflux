@@ -11,16 +11,16 @@ import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.ContextConfiguration;
+import org.testcontainers.junit.jupiter.Testcontainers;
 import reactor.test.StepVerifier;
 
 import java.util.Arrays;
 
-@ActiveProfiles(profiles = {"mysql", "test"})
+@ActiveProfiles(profiles = {"mysql","mongo", "test"})
 @SpringBootTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@ContextConfiguration(initializers = {MysqlContainerConfig.class})
-public class TestMySqlR2DBC {
+@Testcontainers
+public class TestMySqlR2DBC extends MysqlContainerConfig {
     public static final Logger LOGGER = LogManager.getLogger(TestMySqlR2DBC.class);
 
     @Autowired
