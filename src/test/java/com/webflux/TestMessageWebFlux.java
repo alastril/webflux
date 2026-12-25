@@ -24,7 +24,8 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-import java.util.*;
+import java.util.Arrays;
+import java.util.List;
 
 @ActiveProfiles(profiles = {"mysql", "test"})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -149,7 +150,6 @@ public class TestMessageWebFlux {
 
     @Test
     public void testPutMessage() {
-        ObjectMapper objectMapper = new ObjectMapper();
         Mockito.when(messageRepository.findById(ArgumentMatchers.any(Long.class)))
                 .thenReturn(Mono.just(messages.get(0)));
         Mockito.when(messageRepository.save(ArgumentMatchers.any(Message.class)))
@@ -211,7 +211,8 @@ public class TestMessageWebFlux {
                 .exchange()
                 .expectAll(
                         responseSpec -> responseSpec.expectStatus().isNotFound()
-                ).expectBody().isEmpty();
+                ).expectBody(StandardResponse.class).isEqualTo(
+                                StandardResponse.builder().responseText("Message with id:" + Long.MAX_VALUE + " not found").build());
         Mockito.verify(messageRepository, Mockito.times(0)).
                 save(ArgumentMatchers.any(Message.class));
         Mockito.verify(messageRepository, Mockito.times(1)).
@@ -222,7 +223,7 @@ public class TestMessageWebFlux {
     public void testDeleteWithIdMessage() {
         Mockito.when(messageRepository.findById(ArgumentMatchers.any(Long.class)))
                 .thenReturn(Mono.just(messages.get(0)));
-        Mockito.when(messageRepository.deleteById(ArgumentMatchers.any(Long.class)))
+        Mockito.when(messageRepository.delete(ArgumentMatchers.any(Message.class)))
                 .thenReturn(Mono.empty());
         webClient.delete().
                 uri("/message/{id}", messages.get(0).getId())
@@ -233,7 +234,7 @@ public class TestMessageWebFlux {
         Mockito.verify(messageRepository, Mockito.times(1)).
                 findById(ArgumentMatchers.any(Long.class));
         Mockito.verify(messageRepository, Mockito.times(1)).
-                deleteById(ArgumentMatchers.any(Long.class));
+                delete(ArgumentMatchers.any(Message.class));
     }
 
     @Test
@@ -245,7 +246,8 @@ public class TestMessageWebFlux {
                 .exchange()
                 .expectAll(
                         responseSpec -> responseSpec.expectStatus().isNotFound()
-                ).expectBody().isEmpty();
+                ).expectBody(StandardResponse.class).
+                isEqualTo(StandardResponse.builder().responseText("Message with id:" + Long.MAX_VALUE + " not found").build());
         Mockito.verify(messageRepository, Mockito.times(1)).
                 findById(ArgumentMatchers.any(Long.class));
         Mockito.verify(messageRepository, Mockito.times(0)).
